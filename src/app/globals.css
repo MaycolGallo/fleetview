@@ -2,6 +2,30 @@
 @tailwind components;
 @tailwind utilities;
 
+@layer components {
+  .fleet-marker-cluster-wrapper {
+    background: transparent;
+    border: 0;
+  }
+
+  .fleet-marker-cluster {
+    align-items: center;
+    background: hsl(var(--primary));
+    border: 3px solid hsl(var(--primary-foreground));
+    border-radius: 9999px;
+    box-shadow: 0 4px 14px hsl(var(--foreground) / 0.28);
+    color: hsl(var(--primary-foreground));
+    display: flex;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 1rem;
+    font-variant-numeric: tabular-nums;
+    font-weight: 800;
+    height: 44px;
+    justify-content: center;
+    width: 44px;
+  }
+}
+
 @layer base {
   :root {
     --background: 0 0% 100%;

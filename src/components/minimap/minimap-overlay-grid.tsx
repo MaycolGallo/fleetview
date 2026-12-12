@@ -6,7 +6,8 @@
  * Orchestrates the secondary tactical displays and swaps focus between detail and overview.
  */
 
-import React, { useTransition } from 'react';
+import React, { useEffect, useRef, useTransition } from 'react';
+import { useFocusedMinimapQuery } from '@/hooks/use-focused-minimap-query';
 import { useFleetState, useFleetDispatch } from '@/context/fleet-context';
 import { getMapFlags } from '@/context/fleet-selectors';
 import { Button } from '@/components/ui/button';
@@ -44,6 +45,27 @@ export function MiniMapOverlayGrid({ apiKey }: { apiKey: string }) {
   
   const mapFlags = getMapFlags(state);
   const [isPending, startTransition] = useTransition();
+  const [focusedMiniMapQuery, setFocusedMiniMapQuery] = useFocusedMinimapQuery();
+  const restoringOverviewRef = useRef(false);
+
+  useEffect(() => {
+    // The URL update is asynchronous. Do not let the previous query value
+    // immediately refocus the minimap after Restore Overview is clicked.
+    if (restoringOverviewRef.current) {
+      if (!focusedMiniMapQuery) restoringOverviewRef.current = false;
+      return;
+    }
+
+    const validQueryId = focusedMiniMapQuery && miniMaps.some((map) => map.id === focusedMiniMapQuery)
+      ? focusedMiniMapQuery
+      : null;
+
+    if (validQueryId && validQueryId !== focusedMiniMapId) {
+      dispatch({ type: 'FOCUS_MINIMAP', payload: validQueryId });
+    } else if (!validQueryId && focusedMiniMapId) {
+      dispatch({ type: 'UNFOCUS_MINIMAP' });
+    }
+  }, [dispatch, focusedMiniMapId, focusedMiniMapQuery, miniMaps]);
 
   // Tactical Role Reversal:
   // When focused, secondary radars hide and the General Overview enters as a mini.
@@ -66,14 +88,17 @@ export function MiniMapOverlayGrid({ apiKey }: { apiKey: string }) {
   };
 
   const handleUnfocus = () => {
-    startTransition(() => {
-        dispatch({ type: 'UNFOCUS_MINIMAP' });
-    });
+    // Change application state immediately. URL synchronization must never block
+    // the visible restore action or replay the previous query during navigation.
+    restoringOverviewRef.current = true;
+    dispatch({ type: 'UNFOCUS_MINIMAP' });
+    void setFocusedMiniMapQuery(null);
   };
 
   const handleFocus = (id: string) => {
+    void setFocusedMiniMapQuery(id);
     startTransition(() => {
-        dispatch({ type: 'FOCUS_MINIMAP', payload: id });
+      dispatch({ type: 'FOCUS_MINIMAP', payload: id });
     });
   };
 
@@ -110,9 +135,8 @@ export function MiniMapOverlayGrid({ apiKey }: { apiKey: string }) {
                     size="icon" 
                     className="absolute top-2 right-2 h-7 w-7 z-20 shadow-lg hover:scale-110 transition-transform bg-card/90 border-2 border-primary/20"
                     onClick={handleUnfocus}
-                    disabled={isPending}
                     >
-                    {isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-4 w-4 text-primary" />}
+                    <RefreshCw className="h-4 w-4 text-primary" />
                     </Button>
                 </TooltipTrigger>
                 <TooltipContent side="left">Restaurar General</TooltipContent>

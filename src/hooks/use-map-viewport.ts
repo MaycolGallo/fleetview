@@ -1,19 +1,20 @@
 'use client';
 
-import { useEffect, useCallback } from 'react';
+import { useEffect, useCallback, useMemo, useRef } from 'react';
 import { useFleetState, useFleetDispatch } from '@/context/fleet-context';
 import type { MapProvider } from '@/lib/types';
-import type { MapRef } from 'react-map-gl';
-import L from 'leaflet';
+import { mapProviderRegistry } from '@/lib/map/provider-registry';
+import { createViewportActions } from '@/lib/map/viewport-actions';
+import {
+  PADDING_MINIMAP,
+  PADDING_ROUTE,
+  PADDING_STANDARD,
+  pointsKey,
+  shouldMapHandleVehicle,
+  splitRoutePoints,
+} from '@/lib/map/viewport-policy';
 
-type MapInstance = google.maps.Map | L.Map | MapRef | null | undefined;
-
-// Helper: Check if a vehicle belongs to a minimap
-function isVehicleInMinimap(miniMapId: string | undefined, targetVehicleId: number, miniMaps: any[]): boolean {
-  if (!miniMapId) return true; // Overview mini shows all vehicles
-  const minimap = miniMaps.find(m => m.id === miniMapId);
-  return minimap?.vehicleIds.includes(targetVehicleId) ?? false;
-}
+type MapInstance = unknown;
 
 interface UseMapViewportProps {
   map: MapInstance;
@@ -24,19 +25,6 @@ interface UseMapViewportProps {
   manualVehicleIds?: number[];
   isVisible?: boolean;
 }
-
-interface ViewportPadding {
-  top: number;
-  bottom: number;
-  left: number;
-  right: number;
-}
-
-// Tactical Padding Constants
-const PADDING_STANDARD: ViewportPadding = { top: 80, bottom: 80, left: 80, right: 80 };
-const PADDING_ROUTE: ViewportPadding = { top: 80, bottom: 280, left: 80, right: 80 };
-const PADDING_WITH_GRID: ViewportPadding = { top: 80, bottom: 80, left: 80, right: 440 };
-const PADDING_MINIMAP: ViewportPadding = { top: 20, bottom: 20, left: 20, right: 20 };
 
 // Debounce timer for performPan to prevent rapid successive pans
 let lastPanTime = 0;
@@ -53,6 +41,10 @@ export function useMapViewport({
 }: UseMapViewportProps) {
   const { state } = useFleetState();
   const dispatch = useFleetDispatch();
+  const lastFittedBoundsRef = useRef<string>('');
+  const actionGenerationRef = useRef(0);
+  const intentionalMoveUntilRef = useRef(0);
+  const actionRunningRef = useRef(false);
 
   const {
     mapViewport,
@@ -64,194 +56,155 @@ export function useMapViewport({
     historyVehicle,
     isIncidenciasSheetOpen,
     despachoBaseRoute,
-    selectedVehicle
+    selectedVehicle,
+    mapControlPadding
   } = state;
 
+  const adapter = useMemo(
+    () => (map ? mapProviderRegistry.get(provider, map) : null),
+    [map, provider],
+  );
+  const viewportActions = useMemo(
+    () => (adapter ? createViewportActions(adapter) : null),
+    [adapter],
+  );
+
   const triggerResize = useCallback(() => {
-    if (!map) return;
-    switch (provider) {
-      case 'leaflet': 
-        if ('invalidateSize' in map) (map as L.Map).invalidateSize({ animate: false, noMove: true }); 
-        break;
-      case 'mapbox': 
-        if ('resize' in map) (map as MapRef).resize(); 
-        break;
-      case 'google': 
-        if (typeof google !== 'undefined' && map instanceof google.maps.Map) {
-          google.maps.event.trigger(map, 'resize');
-        }
-        break;
-    }
-  }, [map, provider]);
+    adapter?.resize();
+  }, [adapter]);
 
   // Reactive Logic for Specific Viewport Actions
   useEffect(() => {
-    if (!map || mapViewport.type === 'idle' || mapViewport.type === 'initial') return;
+    if (!viewportActions) return;
+    if (mapViewport.type === 'idle' || mapViewport.type === 'initial') return;
 
-    const action = mapViewport;
-    // Main map is "Grid Active" if radar maps are visible OR if in Focus Mode (which shows Overview Mini)
     const isGridActive = isMainMap && (visibleMiniMapIds.length > 0 || !!focusedMiniMapId);
-    // Use compact padding for minimaps, larger padding for main map
-    const currentPadding = !isMainMap ? PADDING_MINIMAP : (isGridActive ? PADDING_WITH_GRID : PADDING_STANDARD);
+    const currentPadding = !isMainMap ? PADDING_MINIMAP : (isGridActive ? mapControlPadding : PADDING_STANDARD);
 
-    switch (action.type) {
-      case 'pan_to_vehicle': {
-        const targetId = action.vehicleId;
-        let shouldPerform = false;
+    const handlePanToVehicle = async () => {
+      const targetId = (mapViewport as any).vehicleId;
+      
+      // Determine if this map should respond to the pan request
+      if (!shouldMapHandleVehicle({
+        isMainMap,
+        focusedMiniMapId,
+        visibleMiniMapIds,
+        miniMapId,
+        miniMaps,
+        targetId,
+      })) return;
 
-        // Command Rules for targeted panning
-        if (isMainMap) {
-          if (focusedMiniMapId) {
-            // In Focus Mode, main map only pans to units inside the focused radar group
-            shouldPerform = miniMaps.find(m => m.id === focusedMiniMapId)?.vehicleIds.includes(targetId) ?? false;
-          } else {
-            // Main map only pans to units visible in the main workspace (free units)
-            const radarIds = miniMaps.filter(m => visibleMiniMapIds.includes(m.id)).flatMap(m => m.vehicleIds);
-            shouldPerform = !radarIds.includes(targetId);
-          }
-        } else {
-          // Radar windows: pan to their own locked units, or any unit if it's the overview mini
-          shouldPerform = isVehicleInMinimap(miniMapId, targetId, miniMaps);
-        }
+      // Debounce rapid pan requests
+      const now = Date.now();
+      if (now - lastPanTime <= PAN_DEBOUNCE_MS) return;
+      lastPanTime = now;
 
-        if (shouldPerform) {
-          // Debounce rapid pan requests to prevent animation spam
-          const now = Date.now();
-          if (now - lastPanTime > PAN_DEBOUNCE_MS) {
-            lastPanTime = now;
-            performPan(map, provider, action.payload, 16, currentPadding);
-          }
-        }
-        break;
+      await viewportActions.pan((mapViewport as any).payload, 16, currentPadding);
+    };
+
+    const generation = ++actionGenerationRef.current;
+    intentionalMoveUntilRef.current = Date.now() + 1200;
+    actionRunningRef.current = true;
+
+    const runAction = async () => {
+      switch (mapViewport.type) {
+        case 'pan_to_vehicle':
+          await handlePanToVehicle();
+          break;
+        case 'fit_bounds':
+          await viewportActions.fit((mapViewport as any).payload, currentPadding);
+          break;
+        case 'fit_route':
+          await viewportActions.fit((mapViewport as any).payload, PADDING_ROUTE);
+          break;
       }
-      case 'fit_bounds': 
-        performFitBounds(map, provider, action.payload, currentPadding); 
-        break;
-      case 'fit_route': 
-        performFitBounds(map, provider, action.payload, PADDING_ROUTE); 
-        break;
-    }
-    
-    dispatch({ type: 'VIEWPORT_ACTION_COMPLETE' });
-  }, [map, mapViewport, provider, isMainMap, miniMapId, focusedMiniMapId, visibleMiniMapIds, miniMaps, dispatch]);
+
+      if (generation === actionGenerationRef.current) {
+        actionRunningRef.current = false;
+        dispatch({ type: 'VIEWPORT_ACTION_COMPLETE' });
+      }
+    };
+
+    void runAction();
+  }, [mapViewport, viewportActions, isMainMap, miniMapId, focusedMiniMapId, visibleMiniMapIds, miniMaps, dispatch, mapControlPadding]);
 
   // Auto-Sync Logic for State Transitions
   useEffect(() => {
-    if (!map) return;
+    if (!viewportActions) return;
     
+    // Resize with staggered timers
     triggerResize();
-    // More aggressive timing: resize immediately and again after container stabilizes
     const t1 = setTimeout(triggerResize, 100);
     const t2 = setTimeout(triggerResize, 350);
 
-    // Early Return: Do not disturb investigator focus during investigations
-    if (!isVisible || isIncidenciasSheetOpen || historyVehicle) return () => {
-      clearTimeout(t1);
-      clearTimeout(t2);
-    };
+    // Cleanup helper to avoid repetition
+    const cleanup = (...timers: NodeJS.Timeout[]) => () => timers.forEach(clearTimeout);
+
+    // Explicit viewport actions own the map briefly; background fitting must not override them.
+    if (actionRunningRef.current || Date.now() < intentionalMoveUntilRef.current) {
+      return cleanup(t1, t2);
+    }
+
+    // Early return: don't adjust viewport during investigations or when hidden
+    if (!isVisible || isIncidenciasSheetOpen || historyVehicle) {
+      return cleanup(t1, t2);
+    }
 
     const isGridActive = isMainMap && (visibleMiniMapIds.length > 0 || !!focusedMiniMapId);
-    // Use compact padding for minimaps, larger padding for main map
-    const currentPadding = !isMainMap ? PADDING_MINIMAP : (isGridActive ? PADDING_WITH_GRID : PADDING_STANDARD);
+    const currentPadding = !isMainMap ? PADDING_MINIMAP : (isGridActive ? mapControlPadding : PADDING_STANDARD);
     
+    // Determine target vehicles for this map instance
     let targetIds: number[] = [];
-    if (manualVehicleIds) {
-      targetIds = manualVehicleIds;
-    } else if (miniMapId) {
-      targetIds = miniMaps.find(m => m.id === miniMapId)?.vehicleIds || [];
-    } else if (isMainMap && focusedMiniMapId && !selectedVehicle) {
-      targetIds = miniMaps.find(m => m.id === focusedMiniMapId)?.vehicleIds || [];
+    switch (true) {
+      case !!manualVehicleIds?.length:
+        targetIds = manualVehicleIds;
+        break;
+      case !!miniMapId:
+        targetIds = miniMaps.find(m => m.id === miniMapId)?.vehicleIds || [];
+        break;
+      case isMainMap && !!focusedMiniMapId && !selectedVehicle:
+        targetIds = miniMaps.find(m => m.id === focusedMiniMapId)?.vehicleIds || [];
+        break;
+      default:
+        targetIds = [];
     }
 
-    if (targetIds.length > 0) {
-      const points = vehicles.filter(v => targetIds.includes(v.id_vehiculo)).map(v => ({ lat: v.lat, lng: v.lng }));
-      if (points.length === 1) {
-        performPan(map, provider, points[0], 16, currentPadding);
-      } else if (points.length > 1) {
-        performFitBounds(map, provider, points, currentPadding);
-        // Re-fit bounds after container stabilizes to account for dynamic height
-        const t3 = setTimeout(() => performFitBounds(map, provider, points, currentPadding), 400);
-        return () => {
-          clearTimeout(t1);
-          clearTimeout(t2);
-          clearTimeout(t3);
-        };
-      }
-      return () => {
-        clearTimeout(t1);
-        clearTimeout(t2);
-      };
-    } 
+    // Handle vehicle bounds fitting
+    if (targetIds.length === 0) {
+      // Continue to split view handling below
+    } else {
+      const points = vehicles
+        .filter(v => targetIds.includes(v.id_vehiculo))
+        .map(v => ({ lat: v.lat, lng: v.lng }));
 
+      // Only fit bounds if points have actually changed
+      const boundsKey = pointsKey(points);
+      if (lastFittedBoundsRef.current === boundsKey) {
+        return cleanup(t1, t2);
+      }
+      lastFittedBoundsRef.current = boundsKey;
+
+      switch (points.length) {
+        case 0:
+          return cleanup(t1, t2);
+        case 1:
+          void viewportActions.pan(points[0], 16, currentPadding);
+          return cleanup(t1, t2);
+        default:
+          void viewportActions.fit(points, currentPadding);
+          const t3 = setTimeout(() => void viewportActions.fit(points, currentPadding), 400);
+          return cleanup(t1, t2, t3);
+      }
+    }
+
+    // Handle split view route fitting
     if (isSplitView && !selectedVehicle && despachoBaseRoute.length > 0) {
-      const half = Math.ceil(despachoBaseRoute.length / 2);
-      const points = side === 'ida' ? despachoBaseRoute.slice(0, half) : despachoBaseRoute.slice(half - 1);
-      performFitBounds(map, provider, points, PADDING_STANDARD);
+      const points = splitRoutePoints(despachoBaseRoute, side);
+      if (points.length > 0) {
+        void viewportActions.fit(points, PADDING_STANDARD);
+      }
     }
 
-    return () => {
-      clearTimeout(t1);
-      clearTimeout(t2);
-    };
-  }, [map, provider, isMainMap, side, miniMapId, isSplitView, focusedMiniMapId, !!historyVehicle, isIncidenciasSheetOpen, triggerResize, selectedVehicle, vehicles, miniMaps, visibleMiniMapIds, despachoBaseRoute, isVisible]);
-}
-
-function performPan(map: MapInstance, provider: MapProvider, point: { lat: number, lng: number }, zoom: number, padding: ViewportPadding) {
-  if (!map) return;
-  switch (provider) {
-    case 'google':
-      if (map instanceof google.maps.Map) {
-        // Using fitBounds on a tiny box to respect lateral padding during "pan"
-        const offset = 0.0001;
-        const bounds = new google.maps.LatLngBounds(
-          { lat: point.lat - offset, lng: point.lng - offset },
-          { lat: point.lat + offset, lng: point.lng + offset }
-        );
-        map.fitBounds(bounds, padding);
-      }
-      break;
-    case 'leaflet': 
-      if ('setView' in map) (map as L.Map).setView([point.lat, point.lng], zoom, { animate: true }); 
-      break;
-    case 'mapbox': 
-      if ('flyTo' in map) (map as MapRef).flyTo({ center: [point.lng, point.lat], zoom, duration: 800, padding }); 
-      break;
-  }
-}
-
-function performFitBounds(map: MapInstance, provider: MapProvider, points: { lat: number, lng: number }[], padding: ViewportPadding) {
-  if (!map || points.length === 0) return;
-  switch (provider) {
-    case 'google':
-      if (map instanceof google.maps.Map) {
-        const bounds = new google.maps.LatLngBounds();
-        points.forEach(p => bounds.extend(p));
-        map.fitBounds(bounds, padding);
-      }
-      break;
-    case 'leaflet':
-      if ('fitBounds' in map) {
-        const bounds = L.latLngBounds(points.map(p => [p.lat, p.lng]));
-        (map as L.Map).fitBounds(bounds, { 
-          paddingTopLeft: [padding.left, padding.top], 
-          paddingBottomRight: [padding.right, padding.bottom], 
-          animate: true, 
-          maxZoom: 16 
-        });
-      }
-      break;
-    case 'mapbox':
-      if ('fitBounds' in map) {
-        const initial = points[0];
-        const bounds: [[number, number], [number, number]] = points.reduce(
-          (acc, p) => [
-            [Math.min(acc[0][0], p.lng), Math.min(acc[0][1], p.lat)],
-            [Math.max(acc[1][0], p.lng), Math.max(acc[1][1], p.lat)]
-          ] as [[number, number], [number, number]], 
-          [[initial.lng, initial.lat], [initial.lng, initial.lat]] as [[number, number], [number, number]]
-        );
-        (map as MapRef).fitBounds(bounds, { padding, maxZoom: 16 });
-      }
-      break;
-  }
+    return cleanup(t1, t2);
+  }, [viewportActions, isMainMap, side, miniMapId, isSplitView, focusedMiniMapId, !!historyVehicle, isIncidenciasSheetOpen, triggerResize, selectedVehicle, vehicles, miniMaps, visibleMiniMapIds, despachoBaseRoute, isVisible, manualVehicleIds, mapControlPadding]);
 }

@@ -17,6 +17,7 @@ import { Badge } from '../ui/badge';
 import { format, fromUnixTime } from 'date-fns';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Separator } from '../ui/separator';
+import { VehicleRouteMatch } from '@/components/vehicle/vehicle-route-match';
 
 function DetailItem({ icon: Icon, label, value, unit }: { icon: React.ElementType, label: string, value: React.ReactNode, unit?: string }) {
   return (
@@ -49,7 +50,7 @@ function VehicleDetailsInternal() {
     
     startTransition(() => {
         const updateAction = () => {
-            dispatch({ type: 'SIMULATE_VEHICLE_MOVE', payload: selectedVehicle.id_vehiculo });
+            dispatch({ type: 'SIMULATE_VEHICLE_MOVE', payload: { elapsedSeconds: 1, timestamp: Math.floor(Date.now() / 1000), vehicleId: selectedVehicle.id_vehiculo } });
         };
 
         // @ts-ignore
@@ -106,6 +107,8 @@ function VehicleDetailsInternal() {
                     />
                 </CardContent>
             </Card>
+
+            <VehicleRouteMatch vehicle={selectedVehicle} />
 
             <Card>
                 <CardHeader className='p-4'>

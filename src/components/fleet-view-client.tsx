@@ -17,17 +17,18 @@ import { MiniMapManagementContent } from './minimap/minimap-management-content';
 import { SettingsPanelContent } from './settings/settings-panel-content';
 import { SharePanelContent } from './sharing/share-panel-content';
 import { FleetAnalyticsContent } from './analytics/fleet-analytics-content';
+import { GeofencePanelContent } from './geofences/geofence-panel-content';
+import { RouteCreatorPanel } from './route/route-creator-panel';
 import { PublicFleetView } from './sharing/public-fleet-view';
 import { useSearchParams } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { cn } from '@/lib/utils';
 import { APIProvider } from '@vis.gl/react-google-maps';
+import { MapProviderRenderer } from './map-provider-registry';
+import { useRoutePlayback } from '@/hooks/use-route-playback';
 
 // Stable Dynamic Imports
-const FleetMap = dynamic(() => import('./fleet-map'), { ssr: false, loading: () => <Skeleton className="h-full w-full" /> });
-const FleetLeafletMap = dynamic(() => import('./leaflet/fleet-leaflet-map'), { ssr: false, loading: () => <Skeleton className="h-full w-full" /> });
-const FleetMapboxMap = dynamic(() => import('./mapbox/fleet-mapbox-map'), { ssr: false, loading: () => <Skeleton className="h-full w-full" /> });
 const MiniMapOverlayGrid = dynamic(() => import('./minimap/minimap-overlay-grid').then(mod => mod.MiniMapOverlayGrid), { ssr: false });
 
 /**
@@ -47,16 +48,10 @@ const TacticalMapLayer = memo(({
     isMainMap?: boolean,
     isVisible?: boolean
 }) => {
-    const mapInstance = useMemo(() => {
-        switch (provider) {
-            case 'leaflet':
-                return <FleetLeafletMap side={side} isMainMap={isMainMap} isVisible={isVisible} />;
-            case 'mapbox':
-                return <FleetMapboxMap side={side} isMainMap={isMainMap} isVisible={isVisible} />;
-            default:
-                return <FleetMap apiKey={apiKey} side={side} isMainMap={isMainMap} isVisible={isVisible} />;
-        }
-    }, [provider, side, isMainMap, apiKey, isVisible]);
+    const mapInstance = useMemo(
+      () => <MapProviderRenderer provider={provider} apiKey={apiKey} side={side} isMainMap={isMainMap} isVisible={isVisible} />,
+      [provider, side, isMainMap, apiKey, isVisible],
+    );
 
     return (
       <motion.div 
@@ -109,6 +104,9 @@ export default function FleetViewClient({ apiKey }: { apiKey: string }) {
   const dispatch = useFleetDispatch();
   const isMobile = useIsMobile();
   const searchParams = useSearchParams();
+  
+  // Initialize route playback at top level
+  useRoutePlayback();
 
   const { 
     splitDirection,
@@ -226,6 +224,8 @@ export default function FleetViewClient({ apiKey }: { apiKey: string }) {
                             {activePanel === 'settings' && <SettingsPanelContent />}
                             {activePanel === 'share' && <SharePanelContent />}
                             {activePanel === 'stats' && <FleetAnalyticsContent />}
+                            {activePanel === 'geofences' && <GeofencePanelContent />}
+                            {activePanel === 'routes' && <RouteCreatorPanel />}
                             </div>
                         </motion.div>
                         )}
@@ -236,7 +236,9 @@ export default function FleetViewClient({ apiKey }: { apiKey: string }) {
             )}
         </AnimatePresence>
 
-        {isDetailView && <DetailHeader apiKey={apiKey} />}
+        {(isDetailView || historyVehicle || mapFlags.isRouteHistoryView || isIncidenciasSheetOpen) && (
+          <DetailHeader apiKey={apiKey} />
+        )}
 
         {isMobile && !isDetailView && activePanel && (
             <Drawer 
@@ -256,7 +258,10 @@ export default function FleetViewClient({ apiKey }: { apiKey: string }) {
                     {activePanel === 'vehicles' && <VehiclePanelContent onVehicleSelect={() => closeMobilePanel()} />}
                     {activePanel === 'minimaps' && <MiniMapManagementContent />}
                     {activePanel === 'stats' && <FleetAnalyticsContent />}
+                    {activePanel === 'geofences' && <GeofencePanelContent />}
+                    {activePanel === 'routes' && <RouteCreatorPanel />}
                     {activePanel === 'share' && <SharePanelContent />}
+
                 </div>
             </DrawerContent>
             </Drawer>

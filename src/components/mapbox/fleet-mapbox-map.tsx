@@ -9,7 +9,7 @@
 import React, { useMemo, useRef, useCallback } from 'react';
 import Map, { MapRef, Source, Layer } from 'react-map-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
-import { useFleetState, selectMapVehicles } from '@/context/fleet-context';
+import { useFleetDispatch, useFleetState, selectMapVehicles } from '@/context/fleet-context';
 import { MapboxVehicleMarker } from './mapbox-vehicle-marker';
 import { useMapViewport } from '@/hooks/use-map-viewport';
 import { MapboxRoutePolylines } from './mapbox-route-polylines';
@@ -18,6 +18,7 @@ import { MapboxRoutePolylines } from './mapbox-route-polylines';
 const MAPBOX_TOKEN = process.env.NEXT_PUBLIC_MAPBOX_TOKEN;
 
 interface FleetMapboxMapProps {
+  apiKey?: string;
   side?: 'ida' | 'vuelta';
   miniMapId?: string;
   manualVehicleIds?: number[];
@@ -29,7 +30,8 @@ export default function FleetMapboxMap(props: FleetMapboxMapProps) {
   const { side, miniMapId, manualVehicleIds, isMainMap, isVisible = true } = props;
   const mapRef = useRef<MapRef>(null);
   const { state } = useFleetState();
-  const { isMapDark, mapType, showTraffic } = state;
+  const dispatch = useFleetDispatch();
+  const { isMapDark, mapType, showTraffic, routeDraft, activePanel, historyVehicle, isIncidenciasSheetOpen } = state;
 
   // Utilize the unified viewport hook for consistent framing
   useMapViewport({
@@ -43,6 +45,11 @@ export default function FleetMapboxMap(props: FleetMapboxMapProps) {
     () => selectMapVehicles(state, miniMapId, manualVehicleIds, isMainMap), 
     [state, miniMapId, manualVehicleIds, isMainMap]
   );
+
+  const handleMapClick = useCallback((event: { lngLat: { lng: number; lat: number } }) => {
+    if (!routeDraft?.isDrawing || activePanel !== 'routes' || historyVehicle || isIncidenciasSheetOpen) return;
+    dispatch({ type: 'ADD_ROUTE_DRAFT_POINT', payload: { id: crypto.randomUUID(), lat: event.lngLat.lat, lng: event.lngLat.lng } });
+  }, [activePanel, dispatch, historyVehicle, isIncidenciasSheetOpen, routeDraft?.isDrawing]);
 
   const mapStyle = useMemo(() => {
     switch (mapType) {
@@ -90,6 +97,7 @@ export default function FleetMapboxMap(props: FleetMapboxMapProps) {
           zoom: 13
         }}
         onLoad={handleMapLoad}
+        onClick={handleMapClick}
         mapStyle={mapStyle}
         style={{ width: '100%', height: '100%' }}
       >

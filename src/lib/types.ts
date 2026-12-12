@@ -37,6 +37,44 @@ export interface Vehicle {
   placa: string;
   statusName: string;
   statusColor: string;
+  imageUrls?: string[];
+  fuelLevel?: number | string;
+  engine?: string;
+  model?: string;
+  modelo?: string;
+  year?: number | string;
+  anio?: number | string;
+  color?: string;
+  motor?: string;
+  nivel_combustible?: number | string;
+  padron?: string | number;
+  unidad?: string | number;
+  nombre?: string;
+  descripcion?: string;
+  numero_chasis?: string;
+  numero_motor?: string;
+  serie?: string;
+  marca?: string;
+  tipo_vehiculo?: string;
+  tipo_combustible?: string;
+  cilindrada_litros?: number | string;
+  asientos?: number | string;
+  numero_puertas?: number | string;
+  numero_ruedas?: number | string;
+  capacidad_carga_util?: number | string;
+  flota?: string;
+}
+
+export interface RemoteActionRecord {
+  id: string;
+  vehicleId: number;
+  action: string;
+  actionLabel: string;
+  status: 'success' | 'failed' | 'in_progress';
+  timestamp: number;
+  error?: string;
+  duration?: number;
+  isHighRisk?: boolean;
 }
 
 export type VehicleStatus = string;
@@ -140,7 +178,13 @@ export interface MiniMapGroup {
 export type MapProvider = 'google' | 'leaflet' | 'mapbox';
 export type MapType = 'standard' | 'satellite';
 
-export type PanelType = 'vehicles' | 'minimaps' | 'settings' | 'share' | 'stats' | null;
+export type GeofenceEvent = 'enter' | 'exit' | 'enter_first' | 'exit_first';
+export interface Geofence { id: string; name: string; shape: 'circle' | 'polygon'; center: { lat: number; lng: number } | null; radius: number | null; polygon: { lat: number; lng: number }[] | null; event: GeofenceEvent; vehicleId: number | null; enabled: boolean; }
+export type RoutePointRole = 'start' | 'waypoint' | 'end';
+export interface RoutePoint { id: string; lat: number; lng: number; role: RoutePointRole; }
+export interface RouteDraft { name: string; points: RoutePoint[]; placementMode: RoutePointRole; isDrawing: boolean; lastAddedPointId?: string | null; }
+export interface CreatedRoute { id: string; name: string; points: RoutePoint[]; lineString: string; isVisible: boolean; }
+export type PanelType = 'vehicles' | 'minimaps' | 'geofences' | 'routes' | 'settings' | 'share' | 'stats' | null;
 
 export type MapFlags = {
   isMainView: boolean;
@@ -156,6 +200,8 @@ export interface FleetState {
   selectedVehicle: Vehicle | null;
   historyVehicle: Vehicle | null;
   routePath: { lat: number; lng: number }[][] | null;
+  routeDraft: RouteDraft | null;
+  createdRoutes: CreatedRoute[];
   routeGroups: VehiculoHistorialGrouped[];
   by_estado: VHistorial['by_estado'];
   isRouteSheetOpen: boolean;
@@ -175,10 +221,12 @@ export interface FleetState {
   pinRotationMode: 'arrow' | 'pin';
   isRoutePlaying: boolean;
   playbackAnimationDuration: number;
+  playbackIndex: number;
   isSplitView: boolean;
   splitDirection: 'horizontal' | 'vertical';
   wasSplitViewBeforeRoute: boolean;
   activePanel: PanelType;
+  geofences: Geofence[];
   // Incidencias
   incidencias: Incidencia[];
   isLoadingIncidencias: boolean;
@@ -195,4 +243,11 @@ export interface FleetState {
   // Data refresh tracking
   lastUpdatedRoute?: number;
   lastUpdatedIncidencias?: number;
+  // Map markers and controls
+  enableMarkerClustering: boolean;
+  mapControlPadding: { top: number; right: number; bottom: number; left: number };
+  // Remote Actions
+  remoteActionHistory: Map<number, RemoteActionRecord[]>; // vehicleId -> actions
+  remoteActionsFilterInProgress: boolean;
+  remoteActionsFilterFailed: boolean;
 }

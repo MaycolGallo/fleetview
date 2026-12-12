@@ -1,27 +1,31 @@
 
 'use client';
 
-import React, { createContext, useContext, useReducer, useEffect, type Dispatch, useMemo } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useSyncExternalStore } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'next/navigation';
 import type { Vehicle, FleetState, MiniMapGroup, Notification, MapProvider } from '@/lib/types';
 import { toast } from '@/hooks/use-toast';
-import { fleetReducer, getInitialState, type FleetAction } from './fleet-reducer';
+import { createFleetStore, type FleetStore } from './fleet-store';
 import { fetchVehicles, fetchRouteHistory, fetchIncidencias, fetchMiniMaps } from '@/services/fleet-api';
 
 const STORAGE_KEY = 'fleet_minimaps_state_v2';
 
 interface FleetStateContextValue {
-    state: FleetState;
+    store: FleetStore;
     isLoadingVehicles: boolean;
     error: Error | null;
 }
 
 const FleetStateContext = createContext<FleetStateContextValue | undefined>(undefined);
-const FleetDispatchContext = createContext<Dispatch<FleetAction> | undefined>(undefined);
+const FleetDispatchContext = createContext<FleetStore['dispatch'] | undefined>(undefined);
 
 export const FleetProvider = ({ children }: { children: React.ReactNode }) => {
-    const [state, dispatch] = useReducer(fleetReducer, getInitialState());
+    const storeRef = useRef<FleetStore | null>(null);
+    if (!storeRef.current) storeRef.current = createFleetStore();
+    const store = storeRef.current;
+    const state = useSyncExternalStore(store.subscribe, store.getState, store.getState);
+    const dispatch = store.dispatch;
     const searchParams = useSearchParams();
 
     // 1. Sync Theme (Dark Mode) to Document Root
@@ -152,14 +156,12 @@ export const FleetProvider = ({ children }: { children: React.ReactNode }) => {
       return () => clearInterval(timer);
     }, [state.vehicles]);
 
-    const stateContextValue = useMemo(() => ({
-        state,
-        isLoadingVehicles: isLoadingVehicles && state.vehicles.length === 0,
-        error,
-    }), [state, isLoadingVehicles, error]);
-
     return (
-        <FleetStateContext.Provider value={stateContextValue}>
+        <FleetStateContext.Provider value={{
+            store,
+            isLoadingVehicles: isLoadingVehicles && state.vehicles.length === 0,
+            error: error ?? null,
+        }}>
             <FleetDispatchContext.Provider value={dispatch}>
                 {children}
             </FleetDispatchContext.Provider>
@@ -170,7 +172,18 @@ export const FleetProvider = ({ children }: { children: React.ReactNode }) => {
 export const useFleetState = () => {
     const context = useContext(FleetStateContext);
     if (!context) throw new Error('useFleetState must be used within a FleetProvider');
-    return context;
+
+    const state = useSyncExternalStore(
+        context.store.subscribe,
+        context.store.getState,
+        context.store.getState,
+    );
+
+    return {
+        state,
+        isLoadingVehicles: context.isLoadingVehicles,
+        error: context.error,
+    };
 };
 
 export const useFleetDispatch = () => {

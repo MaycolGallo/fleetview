@@ -3,7 +3,7 @@
 
 import React from 'react';
 import { Button } from '@/components/ui/button';
-import { Radar, Car, Settings2, Share2, BarChart3 } from 'lucide-react';
+import { Radar, Car, Settings2, Share2, BarChart3, MapPinned, RadioTower, Route } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from '@/components/ui/tooltip';
 import { NotificationsDropdown } from '@/components/notifications/notifications-dropdown';
 import { cn } from '@/lib/utils';
@@ -14,10 +14,21 @@ export function FloatingToolbar() {
   const { state } = useFleetState();
   const dispatch = useFleetDispatch();
   const { activePanel } = state;
+  const [isTelemetryActive, setIsTelemetryActive] = React.useState(false);
 
   const togglePanel = (panel: PanelType) => {
     dispatch({ type: 'SET_ACTIVE_PANEL', payload: activePanel === panel ? null : panel });
   };
+
+  React.useEffect(() => {
+    if (!isTelemetryActive) return;
+
+    const timer = window.setInterval(() => {
+      dispatch({ type: 'SIMULATE_VEHICLE_MOVE', payload: { elapsedSeconds: 1, timestamp: Math.floor(Date.now() / 1000) } });
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, [dispatch, isTelemetryActive]);
 
   return (
     <div className="absolute top-6 left-6 z-50 flex flex-col gap-3">
@@ -38,6 +49,18 @@ export function FloatingToolbar() {
             label="Gestión Radar" 
             isActive={activePanel === 'minimaps'} 
             onClick={() => togglePanel('minimaps')} 
+          />
+          <ToolbarButton
+            icon={MapPinned}
+            label="Geocercas"
+            isActive={activePanel === 'geofences'}
+            onClick={() => togglePanel('geofences')}
+          />
+          <ToolbarButton
+            icon={Route}
+            label="Creador de rutas"
+            isActive={activePanel === 'routes'}
+            onClick={() => togglePanel('routes')}
           />
           <ToolbarButton 
             icon={BarChart3} 
@@ -60,6 +83,12 @@ export function FloatingToolbar() {
         </TooltipProvider>
 
         <div className="w-full h-px bg-border my-1" />
+        <ToolbarButton
+          icon={RadioTower}
+          label={isTelemetryActive ? 'Detener actualización GPS en vivo' : 'Iniciar actualización GPS en vivo'}
+          isActive={isTelemetryActive}
+          onClick={() => setIsTelemetryActive((active) => !active)}
+        />
         <NotificationsDropdown apiKey="MOCK" />
       </div>
     </div>
@@ -69,13 +98,15 @@ export function FloatingToolbar() {
 function ToolbarButton({ 
     icon: Icon, 
     label, 
-    isActive, 
-    onClick 
-}: { 
-    icon: any, 
-    label: string, 
-    isActive: boolean, 
-    onClick: () => void 
+    isActive,
+    disabled = false,
+    onClick
+}: {
+    icon: any,
+    label: string,
+    isActive: boolean,
+    disabled?: boolean,
+    onClick: () => void
 }) {
   return (
     <Tooltip>
@@ -84,6 +115,8 @@ function ToolbarButton({
           variant={isActive ? 'default' : 'ghost'} 
           size="icon" 
           className={cn("h-12 w-12 rounded-xl transition-all", isActive ? 'shadow-lg scale-105' : 'hover:bg-accent')}
+          aria-label={label}
+          disabled={disabled}
           onClick={onClick}
         >
           <Icon className="h-6 w-6" />
