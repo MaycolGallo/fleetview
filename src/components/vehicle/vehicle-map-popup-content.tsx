@@ -13,6 +13,7 @@ import { format, fromUnixTime } from 'date-fns';
 import { Gauge, Zap, Wifi, Clock, Navigation, X, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useFleetDispatch, useFleetState } from '@/context/fleet-context';
+import { VehicleRouteMatch } from '@/components/vehicle/vehicle-route-match';
 
 export function VehicleMapPopupContent({ vehicle }: { vehicle: Vehicle }) {
   const { state } = useFleetState();
@@ -90,6 +91,8 @@ export function VehicleMapPopupContent({ vehicle }: { vehicle: Vehicle }) {
             {vehicle.senal_gsm}
         </div>
       </div>
+
+      <VehicleRouteMatch vehicle={vehicle} compact />
 
       <div className="pt-2 border-t border-border/30 flex items-center justify-between text-[9px] text-muted-foreground/80">
         <div className="flex items-center gap-1">

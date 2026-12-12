@@ -29,6 +29,7 @@ import {
 } from '@/components/ui/drawer';
 import { Badge } from '@/components/ui/badge';
 import type { Vehicle } from '@/lib/types';
+import { VehicleRouteMatch } from '@/components/vehicle/vehicle-route-match';
 
 const FALLBACK_IMAGES = [
   'https://images.unsplash.com/photo-1552519507-da3b142c6e3d?auto=format&fit=crop&w=1200&q=85',
@@ -154,6 +155,8 @@ export function VehicleDetailsDialog({
               </Carousel>
               <p className="text-center text-xs text-muted-foreground">Selecciona una imagen para verla en tamaño completo</p>
             </section>
+
+            <VehicleRouteMatch vehicle={vehicle} />
 
             <section aria-label="Información del vehículo" className="space-y-4">
               <div>
