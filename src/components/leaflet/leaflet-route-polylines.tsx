@@ -6,12 +6,26 @@
  */
 
 import React, { Fragment, useMemo } from 'react';
-import { Polyline, CircleMarker, Tooltip } from 'react-leaflet';
+import { Polyline, CircleMarker, Tooltip, useMapEvents } from 'react-leaflet';
 import { useFleetState, useFleetDispatch } from '@/context/fleet-context';
 import L from 'leaflet';
 
 interface LeafletRoutePolylinesProps {
   side?: 'ida' | 'vuelta';
+}
+
+function RouteDraftClickHandler() {
+  const { state } = useFleetState();
+  const dispatch = useFleetDispatch();
+
+  useMapEvents({
+    click(event) {
+      if (!state.routeDraft?.isDrawing || state.activePanel !== 'routes' || state.historyVehicle || state.isIncidenciasSheetOpen) return;
+      dispatch({ type: 'ADD_ROUTE_DRAFT_POINT', payload: { id: crypto.randomUUID(), lat: event.latlng.lat, lng: event.latlng.lng } });
+    },
+  });
+
+  return null;
 }
 
 /**
@@ -27,6 +41,8 @@ export function LeafletRoutePolylines({ side }: LeafletRoutePolylinesProps) {
     isIncidenciasSheetOpen, 
     historyVehicle, 
     despachoBaseRoute,
+    routeDraft,
+    createdRoutes,
     selectedSegmentIndex,
     isRoutePlaying,
     playbackIndex
@@ -42,6 +58,30 @@ export function LeafletRoutePolylines({ side }: LeafletRoutePolylinesProps) {
 
   return (
     <>
+        <RouteDraftClickHandler />
+
+        {createdRoutes.filter((route) => route.isVisible).map((route) => (
+          <Fragment key={`created-route-${route.id}`}>
+            {route.points.length > 1 && <Polyline positions={route.points.map((point) => [point.lat, point.lng] as [number, number])} color="#f59e0b" weight={5} opacity={0.95} lineCap="round" lineJoin="round" />}
+            {route.points.map((point, index) => (
+              <CircleMarker key={`created-route-${route.id}-${point.id}`} center={[point.lat, point.lng]} radius={point.role === 'start' || point.role === 'end' ? 8 : 5} pathOptions={{ color: '#ffffff', fillColor: point.role === 'start' ? '#22c55e' : point.role === 'end' ? '#ef4444' : '#f59e0b', fillOpacity: 1, weight: 2 }}>
+                <Tooltip direction="top">{point.role === 'start' ? 'Inicio' : point.role === 'end' ? 'Destino' : `Punto ${index}`}</Tooltip>
+              </CircleMarker>
+            ))}
+          </Fragment>
+        ))}
+
+        {routeDraft && (
+          <Fragment>
+            {routeDraft.points.length > 1 && <Polyline positions={routeDraft.points.map((point) => [point.lat, point.lng] as [number, number])} color="#38bdf8" weight={5} opacity={0.9} dashArray="8, 8" lineCap="round" lineJoin="round" />}
+            {routeDraft.points.map((point, index) => (
+              <CircleMarker key={`route-draft-${point.id}`} center={[point.lat, point.lng]} radius={point.role === 'start' || point.role === 'end' ? 8 : 5} pathOptions={{ color: '#ffffff', fillColor: point.role === 'start' ? '#22c55e' : point.role === 'end' ? '#ef4444' : '#38bdf8', fillOpacity: 1, weight: 2 }}>
+                <Tooltip direction="top">{point.role === 'start' ? 'Inicio' : point.role === 'end' ? 'Destino' : `Punto ${index}`}</Tooltip>
+              </CircleMarker>
+            ))}
+          </Fragment>
+        )}
+
         {/* Scenario 1: Historical Path & Stops */}
         {historyVehicle && !isIncidenciasSheetOpen && routeGroups && routeGroups.map((group, idx) => {
            const isSelected = selectedSegmentIndex === idx;

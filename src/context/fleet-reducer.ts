@@ -1,7 +1,7 @@
 
 'use client';
 
-import type { FleetState, Geofence, MiniMapGroup, MapProvider, PanelType, MapType, RemoteActionRecord } from '@/lib/types';
+import type { CreatedRoute, FleetState, Geofence, MiniMapGroup, MapProvider, PanelType, MapType, RemoteActionRecord, RoutePoint, RoutePointRole } from '@/lib/types';
 import { DESPACHO_BASE_ROUTE } from '@/services/fleet-api';
 import { getVehicleStatusDefinition } from '@/lib/vehicle-status';
 
@@ -14,6 +14,16 @@ export type FleetAction =
   | { type: 'SET_ALL_VEHICLES_VISIBILITY'; payload: { ids: number[], visible: boolean } }
   | { type: 'SET_STATUS_FILTER'; payload: string[] }
   | { type: 'SET_ACTIVE_PANEL'; payload: PanelType }
+  | { type: 'START_ROUTE_DRAFT'; payload: { name: string } }
+  | { type: 'UPDATE_ROUTE_DRAFT_NAME'; payload: string }
+  | { type: 'SET_ROUTE_POINT_MODE'; payload: RoutePointRole }
+  | { type: 'SET_ROUTE_DRAFT_DRAWING'; payload: boolean }
+  | { type: 'ADD_ROUTE_DRAFT_POINT'; payload: { id: string; lat: number; lng: number } }
+  | { type: 'REMOVE_ROUTE_DRAFT_POINT'; payload: string }
+  | { type: 'CANCEL_ROUTE_DRAFT' }
+  | { type: 'SAVE_CREATED_ROUTE'; payload: CreatedRoute }
+  | { type: 'TOGGLE_CREATED_ROUTE'; payload: string }
+  | { type: 'REMOVE_CREATED_ROUTE'; payload: string }
   | { type: 'ADD_GEOFENCE'; payload: Geofence }
   | { type: 'REMOVE_GEOFENCE'; payload: string }
   | { type: 'TOGGLE_GEOFENCE'; payload: string }
@@ -67,6 +77,8 @@ export const getInitialState = (): FleetState => ({
   selectedVehicle: null,
   historyVehicle: null,
   routePath: null,
+  routeDraft: null,
+  createdRoutes: [],
   routeGroups: [],
   by_estado: {},
   isRouteSheetOpen: false,
@@ -438,8 +450,28 @@ export const fleetReducer = (state: FleetState, action: FleetAction): FleetState
     case 'TOGGLE_TRAFFIC': return { ...state, showTraffic: !state.showTraffic };
     case 'TOGGLE_SPLIT_VIEW': return { ...state, isSplitView: !state.isSplitView };
     case 'TOGGLE_SPLIT_DIRECTION': return { ...state, splitDirection: state.splitDirection === 'horizontal' ? 'vertical' : 'horizontal' };
-    case 'SET_ACTIVE_PANEL': return { ...state, activePanel: action.payload };
-  case 'ADD_GEOFENCE': return { ...state, geofences: [...state.geofences, action.payload] };
+ case 'SET_ACTIVE_PANEL': return { ...state, activePanel: action.payload };
+ case 'START_ROUTE_DRAFT': return { ...state, activePanel: 'routes', routeDraft: { name: action.payload.name, points: [], placementMode: 'start', isDrawing: true } };
+ case 'UPDATE_ROUTE_DRAFT_NAME': return state.routeDraft ? { ...state, routeDraft: { ...state.routeDraft, name: action.payload } } : state;
+ case 'SET_ROUTE_POINT_MODE': return state.routeDraft ? { ...state, routeDraft: { ...state.routeDraft, placementMode: action.payload } } : state;
+ case 'SET_ROUTE_DRAFT_DRAWING': return state.routeDraft ? { ...state, routeDraft: { ...state.routeDraft, isDrawing: action.payload } } : state;
+ case 'ADD_ROUTE_DRAFT_POINT': {
+   if (!state.routeDraft?.isDrawing) return state;
+   const role = state.routeDraft.placementMode;
+   const retainedPoints = role === 'waypoint' ? state.routeDraft.points : state.routeDraft.points.filter((point) => point.role !== role);
+   const points: RoutePoint[] = [...retainedPoints, { ...action.payload, role }].sort((left, right) => {
+     const rank = { start: 0, waypoint: 1, end: 2 } as const;
+     return rank[left.role] - rank[right.role];
+   });
+   return { ...state, routeDraft: { ...state.routeDraft, points, lastAddedPointId: action.payload.id } };
+ }
+ case 'REMOVE_ROUTE_DRAFT_POINT': return state.routeDraft ? { ...state, routeDraft: { ...state.routeDraft, points: state.routeDraft.points.filter((point) => point.id !== action.payload), lastAddedPointId: state.routeDraft.lastAddedPointId === action.payload ? null : state.routeDraft.lastAddedPointId } } : state;
+ case 'CANCEL_ROUTE_DRAFT': return { ...state, routeDraft: null };
+ case 'SAVE_CREATED_ROUTE': return { ...state, createdRoutes: [...state.createdRoutes, action.payload], routeDraft: null, activePanel: 'routes' };
+ case 'TOGGLE_CREATED_ROUTE': return { ...state, createdRoutes: state.createdRoutes.map((route) => route.id === action.payload ? { ...route, isVisible: !route.isVisible } : route) };
+ case 'REMOVE_CREATED_ROUTE': return { ...state, createdRoutes: state.createdRoutes.filter((route) => route.id !== action.payload) };
+ case 'ADD_GEOFENCE': return { ...state, geofences: [...state.geofences, action.payload] };
+
   case 'REMOVE_GEOFENCE': return { ...state, geofences: state.geofences.filter((geofence) => geofence.id !== action.payload) };
   case 'TOGGLE_GEOFENCE': return { ...state, geofences: state.geofences.map((geofence) => geofence.id === action.payload ? { ...geofence, enabled: !geofence.enabled } : geofence) };
     case 'VIEWPORT_ACTION_COMPLETE': return { ...state, mapViewport: { type: 'idle' } };

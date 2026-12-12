@@ -3,7 +3,7 @@
 
 import React from 'react';
 import { Button } from '@/components/ui/button';
-import { Radar, Car, Settings2, Share2, BarChart3, MapPinned, RadioTower } from 'lucide-react';
+import { Radar, Car, Settings2, Share2, BarChart3, MapPinned, RadioTower, Route } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from '@/components/ui/tooltip';
 import { NotificationsDropdown } from '@/components/notifications/notifications-dropdown';
 import { cn } from '@/lib/utils';
@@ -55,6 +55,12 @@ export function FloatingToolbar() {
             label="Geocercas"
             isActive={activePanel === 'geofences'}
             onClick={() => togglePanel('geofences')}
+          />
+          <ToolbarButton
+            icon={Route}
+            label="Creador de rutas"
+            isActive={activePanel === 'routes'}
+            onClick={() => togglePanel('routes')}
           />
           <ToolbarButton 
             icon={BarChart3} 

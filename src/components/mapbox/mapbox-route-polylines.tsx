@@ -15,7 +15,7 @@ interface MapboxRoutePolylinesProps {
  */
 export function MapboxRoutePolylines({ side }: MapboxRoutePolylinesProps) {
   const { state } = useFleetState();
-  const { routeGroups, incidencias, isIncidenciasSheetOpen, historyVehicle, despachoBaseRoute } = state;
+  const { routeGroups, incidencias, isIncidenciasSheetOpen, historyVehicle, despachoBaseRoute, routeDraft, createdRoutes } = state;
 
   // History Path GeoJSON
   const routeGeoJSON = useMemo((): FeatureCollection | null => {
@@ -71,6 +71,33 @@ export function MapboxRoutePolylines({ side }: MapboxRoutePolylinesProps) {
       };
   }, [incidencias, isIncidenciasSheetOpen]);
 
+  const createdRouteGeoJSON = useMemo((): FeatureCollection | null => {
+      const features: FeatureCollection['features'] = [];
+      const routes = [
+          ...createdRoutes.filter((route) => route.isVisible).map((route) => ({ id: route.id, name: route.name, points: route.points, color: '#f59e0b' })),
+          ...(routeDraft ? [{ id: 'route-draft', name: routeDraft.name || 'Ruta en edición', points: routeDraft.points, color: '#38bdf8' }] : []),
+      ];
+
+      routes.forEach((route) => {
+          if (route.points.length > 1) {
+              features.push({
+                  type: 'Feature',
+                  properties: { color: route.color, role: 'route' },
+                  geometry: { type: 'LineString', coordinates: route.points.map((point) => [point.lng, point.lat]) },
+              });
+          }
+          route.points.forEach((point, index) => {
+              features.push({
+                  type: 'Feature',
+                  properties: { role: point.role, label: point.role === 'start' ? 'S' : point.role === 'end' ? 'E' : String(index), color: point.role === 'start' ? '#22c55e' : point.role === 'end' ? '#ef4444' : route.color },
+                  geometry: { type: 'Point', coordinates: [point.lng, point.lat] },
+              });
+          });
+      });
+
+      return features.length ? { type: 'FeatureCollection', features } : null;
+  }, [createdRoutes, routeDraft]);
+
   return (
     <>
         {routeGeoJSON && (
@@ -103,8 +130,17 @@ export function MapboxRoutePolylines({ side }: MapboxRoutePolylinesProps) {
             </Source>
         )}
 
+        {createdRouteGeoJSON && (
+          <Source id="created-routes" type="geojson" data={createdRouteGeoJSON}>
+            <Layer id="created-route-lines" type="line" filter={['==', ['get', 'role'], 'route']} paint={{ 'line-color': ['get', 'color'], 'line-width': 5, 'line-opacity': 0.95 }} layout={{ 'line-cap': 'round', 'line-join': 'round' }} />
+            <Layer id="created-route-points" type="circle" filter={['!=', ['get', 'role'], 'route']} paint={{ 'circle-radius': 7, 'circle-color': ['get', 'color'], 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 }} />
+            <Layer id="created-route-labels" type="symbol" filter={['!=', ['get', 'role'], 'route']} layout={{ 'text-field': ['get', 'label'], 'text-offset': [0, 1.3], 'text-size': 12, 'text-allow-overlap': true }} paint={{ 'text-color': '#ffffff', 'text-halo-color': '#111827', 'text-halo-width': 1.5 }} />
+          </Source>
+        )}
+
         {incidenciasGeoJSON && (
-            <Source type="geojson" data={incidenciasGeoJSON}>
+           <Source type="geojson" data={incidenciasGeoJSON}>
+
                 <Layer 
                     id="incidencias-path" 
                     type="line" 

@@ -18,6 +18,7 @@ import { SettingsPanelContent } from './settings/settings-panel-content';
 import { SharePanelContent } from './sharing/share-panel-content';
 import { FleetAnalyticsContent } from './analytics/fleet-analytics-content';
 import { GeofencePanelContent } from './geofences/geofence-panel-content';
+import { RouteCreatorPanel } from './route/route-creator-panel';
 import { PublicFleetView } from './sharing/public-fleet-view';
 import { useSearchParams } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
@@ -223,7 +224,8 @@ export default function FleetViewClient({ apiKey }: { apiKey: string }) {
                             {activePanel === 'settings' && <SettingsPanelContent />}
                             {activePanel === 'share' && <SharePanelContent />}
                             {activePanel === 'stats' && <FleetAnalyticsContent />}
-  {activePanel === 'geofences' && <GeofencePanelContent />}
+                            {activePanel === 'geofences' && <GeofencePanelContent />}
+                            {activePanel === 'routes' && <RouteCreatorPanel />}
                             </div>
                         </motion.div>
                         )}
@@ -256,8 +258,10 @@ export default function FleetViewClient({ apiKey }: { apiKey: string }) {
                     {activePanel === 'vehicles' && <VehiclePanelContent onVehicleSelect={() => closeMobilePanel()} />}
                     {activePanel === 'minimaps' && <MiniMapManagementContent />}
                     {activePanel === 'stats' && <FleetAnalyticsContent />}
-  {activePanel === 'geofences' && <GeofencePanelContent />}
+                    {activePanel === 'geofences' && <GeofencePanelContent />}
+                    {activePanel === 'routes' && <RouteCreatorPanel />}
                     {activePanel === 'share' && <SharePanelContent />}
+
                 </div>
             </DrawerContent>
             </Drawer>

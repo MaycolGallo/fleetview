@@ -17,7 +17,7 @@ interface FleetStateContextValue {
     error: Error | null;
 }
 
-const FleetStateContext = createContext<FleetStore | undefined>(undefined);
+const FleetStateContext = createContext<FleetStateContextValue | undefined>(undefined);
 const FleetDispatchContext = createContext<FleetStore['dispatch'] | undefined>(undefined);
 
 export const FleetProvider = ({ children }: { children: React.ReactNode }) => {

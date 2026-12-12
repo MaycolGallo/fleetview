@@ -32,6 +32,9 @@ export function MapControl(props: MapControlProps) {
     selectedIncidenciaId,
     isIncidenciasSheetOpen,
     historyVehicle,
+    routeDraft,
+    createdRoutes,
+    activePanel,
   } = state;
 
   // Load Maps libraries
@@ -75,6 +78,55 @@ export function MapControl(props: MapControlProps) {
   const firstRecord = displayGroups?.[0]?.records?.[0];
   const lastGroup = displayGroups?.[displayGroups.length - 1];
   const lastRecord = lastGroup?.records?.[lastGroup.records.length - 1];
+
+  useEffect(() => {
+    if (!map) return;
+    const listener = map.addListener('click', (event: google.maps.MapMouseEvent) => {
+      if (!routeDraft?.isDrawing || activePanel !== 'routes' || historyVehicle || isIncidenciasSheetOpen || !event.latLng) return;
+      dispatch({ type: 'ADD_ROUTE_DRAFT_POINT', payload: { id: crypto.randomUUID(), lat: event.latLng.lat(), lng: event.latLng.lng() } });
+    });
+    return () => listener.remove();
+  }, [activePanel, dispatch, historyVehicle, isIncidenciasSheetOpen, map, routeDraft?.isDrawing]);
+
+  useEffect(() => {
+    if (!map) return;
+    const polylines: google.maps.Polyline[] = [];
+    const markers: google.maps.Marker[] = [];
+    const routeLayers = [
+      ...createdRoutes.filter((route) => route.isVisible).map((route) => ({ id: route.id, name: route.name, points: route.points, color: '#f59e0b' })),
+      ...(routeDraft ? [{ id: 'route-draft', name: routeDraft.name || 'Ruta en edición', points: routeDraft.points, color: '#38bdf8' }] : []),
+    ];
+
+    routeLayers.forEach((route) => {
+      if (route.points.length > 1) {
+        polylines.push(new google.maps.Polyline({
+          map,
+          path: route.points.map(({ lat, lng }) => ({ lat, lng })),
+          strokeColor: route.color,
+          strokeOpacity: 0.95,
+          strokeWeight: 5,
+          zIndex: 6,
+        }));
+      }
+
+      route.points.forEach((point, index) => {
+        const color = point.role === 'start' ? '#22c55e' : point.role === 'end' ? '#ef4444' : route.color;
+        markers.push(new google.maps.Marker({
+          map,
+          position: { lat: point.lat, lng: point.lng },
+          title: `${route.name} · ${point.role}`,
+          label: point.role === 'start' ? 'S' : point.role === 'end' ? 'E' : String(index),
+          icon: { path: google.maps.SymbolPath.CIRCLE, scale: 8, fillColor: color, fillOpacity: 1, strokeColor: '#ffffff', strokeWeight: 2 },
+          zIndex: 7,
+        }));
+      });
+    });
+
+    return () => {
+      polylines.forEach((polyline) => polyline.setMap(null));
+      markers.forEach((marker) => marker.setMap(null));
+    };
+  }, [createdRoutes, map, routeDraft]);
 
   if (!map) return null;
 

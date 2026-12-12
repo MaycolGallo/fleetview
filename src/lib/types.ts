@@ -180,7 +180,11 @@ export type MapType = 'standard' | 'satellite';
 
 export type GeofenceEvent = 'enter' | 'exit' | 'enter_first' | 'exit_first';
 export interface Geofence { id: string; name: string; shape: 'circle' | 'polygon'; center: { lat: number; lng: number } | null; radius: number | null; polygon: { lat: number; lng: number }[] | null; event: GeofenceEvent; vehicleId: number | null; enabled: boolean; }
-export type PanelType = 'vehicles' | 'minimaps' | 'geofences' | 'settings' | 'share' | 'stats' | null;
+export type RoutePointRole = 'start' | 'waypoint' | 'end';
+export interface RoutePoint { id: string; lat: number; lng: number; role: RoutePointRole; }
+export interface RouteDraft { name: string; points: RoutePoint[]; placementMode: RoutePointRole; isDrawing: boolean; lastAddedPointId?: string | null; }
+export interface CreatedRoute { id: string; name: string; points: RoutePoint[]; lineString: string; isVisible: boolean; }
+export type PanelType = 'vehicles' | 'minimaps' | 'geofences' | 'routes' | 'settings' | 'share' | 'stats' | null;
 
 export type MapFlags = {
   isMainView: boolean;
@@ -196,6 +200,8 @@ export interface FleetState {
   selectedVehicle: Vehicle | null;
   historyVehicle: Vehicle | null;
   routePath: { lat: number; lng: number }[][] | null;
+  routeDraft: RouteDraft | null;
+  createdRoutes: CreatedRoute[];
   routeGroups: VehiculoHistorialGrouped[];
   by_estado: VHistorial['by_estado'];
   isRouteSheetOpen: boolean;
